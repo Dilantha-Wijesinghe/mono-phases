@@ -6,20 +6,22 @@ import tkinter as tk
 from collections import deque
 
 from .canvas import PixelArtCanvas
-from .expressions import AnimationFrame, FaceDesign
+from .profiles import AnimationFrame, RobotProfile
+from .profiles.base import ProfileRuntime
 
 
 class RobotFaceApp:
     """Controls frame timing and window lifecycle."""
 
-    def __init__(self, pixel_size: int = 8):
+    def __init__(self, profile: RobotProfile):
+        self.profile = profile
         self.root = tk.Tk()
-        self.root.title("Robot Eyes")
+        self.root.title(profile.window_title)
         self.root.resizable(False, False)
-        self.root.configure(bg=FaceDesign.BG)
+        self.root.configure(bg=profile.bg)
 
-        window_width = FaceDesign.WIDTH * pixel_size
-        window_height = FaceDesign.HEIGHT * pixel_size
+        window_width = profile.width * profile.pixel_size
+        window_height = profile.height * profile.pixel_size
         self.root.update_idletasks()
         screen_width = self.root.winfo_screenwidth()
         screen_height = self.root.winfo_screenheight()
@@ -29,30 +31,39 @@ class RobotFaceApp:
 
         self.canvas = PixelArtCanvas(
             self.root,
-            width=FaceDesign.WIDTH,
-            height=FaceDesign.HEIGHT,
-            pixel_size=pixel_size,
-            bg=FaceDesign.BG,
+            width=profile.width,
+            height=profile.height,
+            pixel_size=profile.pixel_size,
+            bg=profile.bg,
         )
+        self.runtime: ProfileRuntime | None = profile.create_runtime()
         self.pending_frames: deque[AnimationFrame] = deque()
-        self.current_frame = AnimationFrame(FaceDesign.initial_pose(), 900)
+        if self.runtime is not None:
+            self.current_frame = self.runtime.initial_frame()
+        else:
+            self.current_frame = AnimationFrame(profile.initial_pose(), 900)
         self.running = True
 
         self.root.protocol("WM_DELETE_WINDOW", self.stop)
         self._draw_frame(self.current_frame)
 
     def _draw_frame(self, frame: AnimationFrame) -> None:
-        art = FaceDesign.render_pose(frame.pose)
+        art = self.profile.render_pose(frame.pose)
         self.canvas.draw_grid(art)
 
     def _ensure_pending_frames(self) -> None:
         if self.pending_frames:
             return
-        sequence = FaceDesign.idle_sequence(self.current_frame.pose)
+        sequence = self.profile.idle_sequence(self.current_frame.pose)
         self.pending_frames.extend(sequence)
 
     def _advance_frame(self) -> None:
         if not self.running:
+            return
+        if self.runtime is not None:
+            self.current_frame = self.runtime.advance()
+            self._draw_frame(self.current_frame)
+            self.animate()
             return
         self._ensure_pending_frames()
         self.current_frame = self.pending_frames.popleft()
